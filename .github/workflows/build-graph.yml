@@ -1,0 +1,59 @@
+name: Build Public Graph
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/build-graph.js"
+      - "scripts/graph-continuity.js"
+      - "group-repos.json"
+      - "packages/core/parse.js"
+      - "packages/core/parse-manifest.js"
+      - "packages/core/validate-note.js"
+      - ".github/workflows/build-graph.yml"
+      - "hub/**"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atp-rhizome-graph-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build graph data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/build-graph.js
+
+      - name: Commit graph data when changed
+        run: |
+          if git diff --quiet -- apps/viewer/graph-data.json; then
+            echo "Graph data is unchanged."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/viewer/graph-data.json
+          git commit -m "Build public graph data"
+
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main
